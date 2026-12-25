@@ -13,34 +13,34 @@ async function run() {
         const workingDirectory = core.getInput('workingDirectory') || '/github/workspace';
         const isGroup = core.getInput('is-group') || 'false';
 
-        // Determine whether to use -product or -g based on is-group
-        let instanceParam;
-        if (isGroup && isGroup !== 'false' && isGroup !== '') {
-            instanceParam = `-g ${instance}`;
-        } else {
-            instanceParam = `-product ${instance}`;
-        }
-
         // Set a default docker image if docker-version is undefined
         if (!imageVersion) {
             imageVersion = '232.10275';
         }
 
-        // Set pdf flag if pdf is provided
-        const pdfFlag = pdf ? `-pdf ${pdf}` : '';
+        const builderArgs = [
+            '-source-dir', `${workingDirectory}/${location}`,
+            isGroup !== 'false' ? '-g' : '-product', instance,
+        ];
+        if (pdf) {
+            builderArgs.push('-pdf', pdf);
+        }
 
         const commands = `
+            workingDirectory="$1"
+            artifact="$2"
+            shift 2
             export DISPLAY=:99
             Xvfb :99 &
-            git config --global --add safe.directory ${workingDirectory}
-            /opt/builder/bin/idea.sh helpbuilderinspect -source-dir ${workingDirectory}/${location} ${instanceParam} ${pdfFlag} --runner github -output-dir ${workingDirectory}/artifacts/ || true
+            git config --global --add safe.directory "$workingDirectory"
+            /opt/builder/bin/idea.sh helpbuilderinspect "$@" --runner github -output-dir "$workingDirectory/artifacts/" || true
             echo "Test existing artifacts"
-            test -e ${workingDirectory}/artifacts/${artifact} && echo ${artifact} exists
-            if [ -z "$(ls -A ${workingDirectory}/artifacts/ 2>/dev/null)" ]; then
+            test -e "$workingDirectory/artifacts/$artifact" && echo "$artifact" exists
+            if [ -z "$(ls -A "$workingDirectory/artifacts/" 2>/dev/null)" ]; then
                echo "Artifacts not found" && false
             else
-               chmod 777 ${workingDirectory}/artifacts/
-               ls -la ${workingDirectory}/artifacts/
+               chmod 777 "$workingDirectory/artifacts/"
+               ls -la "$workingDirectory/artifacts/"
             fi
         `;
 
@@ -57,7 +57,11 @@ async function run() {
             `registry.jetbrains.team/p/writerside/builder/writerside-builder:${imageVersion}`,
             '/bin/bash',
             '-c',
-            commands
+            commands,
+            'writerside', // bash -c takes the first argument as $0
+            workingDirectory,
+            artifact,
+            ...builderArgs
         )
         // Run your Docker container
         await exec.exec('docker', args);
